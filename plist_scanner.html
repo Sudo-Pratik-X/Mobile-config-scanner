@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Plist / Entitlements Scanner</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#131a22; --panel2:#0f151c;
+    --line:#22303c; --line2:#2c3d4a;
+    --text:#d7e2ea; --muted:#7c93a1; --dim:#4d626f;
+    --mono:'SF Mono',Consolas,'Courier New',monospace;
+    --crit:#ff5d5d; --high:#ff9f43; --med:#f4d35e; --low:#5fb3ff; --ok:#4fd1a5;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:var(--mono); font-size:13px; line-height:1.5;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px;}
+  header{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:10px;}
+  h1{font-size:16px;font-weight:600;letter-spacing:0.5px;margin:0;color:var(--text);}
+  h1 span{color:var(--dim);}
+  .tag{color:var(--dim);font-size:11px;}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  @media (max-width:900px){.grid{grid-template-columns:1fr;}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;transition:border-color .12s ease, box-shadow .12s ease;}
+  .panel.dragover{border-color:var(--ok);box-shadow:0 0 0 1px var(--ok) inset;}
+  .panel-head{
+    padding:10px 14px;border-bottom:1px solid var(--line);
+    display:flex;align-items:center;justify-content:space-between;
+    font-size:11px;color:var(--muted);letter-spacing:0.8px;text-transform:uppercase;
+  }
+  textarea{
+    width:100%;height:520px;background:var(--panel2);color:var(--text);
+    border:0;padding:14px;font-family:var(--mono);font-size:12px;
+    resize:vertical;outline:none;border-bottom-left-radius:6px;border-bottom-right-radius:6px;
+  }
+  .btnrow{display:flex;gap:8px;}
+  button{
+    background:transparent;color:var(--muted);border:1px solid var(--line2);
+    border-radius:4px;padding:4px 10px;font-family:var(--mono);font-size:11px;
+    cursor:pointer;letter-spacing:0.3px;
+  }
+  button:hover{color:var(--text);border-color:var(--dim);}
+  button.primary{color:#dfe9ee;border-color:#3d5566;background:#17222c;}
+  button.primary:hover{background:#1c2b37;}
+  button:disabled{opacity:0.4;cursor:default;}
+  button:disabled:hover{color:var(--muted);border-color:var(--line2);}
+  #results{height:520px;overflow-y:auto;padding:0;}
+  .empty{padding:40px 20px;color:var(--dim);text-align:center;font-size:12px;}
+  .summary{
+    display:grid;grid-template-columns:repeat(5,1fr);gap:1px;
+    background:var(--line);border-bottom:1px solid var(--line);
+  }
+  .sumcell{background:var(--panel);padding:10px 8px;text-align:center;user-select:none;}
+  .sumcell[data-sev]{cursor:pointer;}
+  .sumcell[data-sev]:hover{background:#182029;}
+  .sumcell.active{background:#182633;box-shadow:inset 0 0 0 1px var(--dim);}
+  .sumcell .n{font-size:20px;font-weight:600;}
+  .sumcell .l{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.6px;margin-top:2px;}
+  .sumcell.crit .n{color:var(--crit);} .sumcell.high .n{color:var(--high);}
+  .sumcell.med .n{color:var(--med);} .sumcell.low .n{color:var(--low);} .sumcell.ok .n{color:var(--ok);}
+  .filter-note{padding:8px 14px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;}
+  .filter-note button{padding:2px 8px;}
+  .finding{border-bottom:1px solid var(--line);padding:12px 14px;}
+  .finding-head{display:flex;align-items:center;gap:8px;margin-bottom:5px;}
+  .badge{font-size:9px;font-weight:700;letter-spacing:0.6px;padding:2px 6px;border-radius:3px;text-transform:uppercase;flex-shrink:0;}
+  .badge.crit{background:rgba(255,93,93,0.15);color:var(--crit);}
+  .badge.high{background:rgba(255,159,67,0.15);color:var(--high);}
+  .badge.med{background:rgba(244,211,94,0.15);color:var(--med);}
+  .badge.low{background:rgba(95,179,255,0.15);color:var(--low);}
+  .badge.info{background:rgba(79,209,165,0.15);color:var(--ok);}
+  .ftitle{font-size:12.5px;font-weight:600;color:var(--text);}
+  .fdesc{color:var(--muted);font-size:11.5px;margin:4px 0 6px;}
+  .floc{color:var(--dim);font-size:10px;margin-bottom:3px;letter-spacing:0.3px;}
+  .fwhere{
+    background:var(--panel2);border:1px solid var(--line);border-radius:4px;
+    padding:5px 8px;color:#9fb8c5;font-size:11px;overflow-x:auto;white-space:pre;
+  }
+  .frecommend{color:var(--dim);font-size:11px;margin-top:5px;}
+  .frecommend b{color:var(--muted);font-weight:600;}
+  ::-webkit-scrollbar{width:9px;height:9px;}
+  ::-webkit-scrollbar-thumb{background:var(--line2);border-radius:5px;}
+  ::-webkit-scrollbar-track{background:var(--panel2);}
+  .watermark{
+    position:fixed;bottom:10px;right:14px;
+    color:var(--dim);font-size:11px;letter-spacing:0.5px;
+    opacity:0.55;pointer-events:none;user-select:none;
+    font-family:var(--mono);
+  }
+</style>
+</head>
+<body>
+<div class="watermark">Pratik S.</div>
+<div class="wrap">
+  <header>
+    <h1>PLIST / ENTITLEMENTS SCANNER <span>// static weakness check for Info.plist and .entitlements files</span></h1>
+    <span class="tag">client-side only — nothing leaves this page</span>
+  </header>
+
+  <div class="grid">
+    <div class="panel" id="dropZone">
+      <div class="panel-head">
+        <span>input <span style="opacity:.6">— or drop a file</span></span>
+        <div class="btnrow">
+          <button id="clearBtn">clear</button>
+          <button id="browseBtn">browse</button>
+          <button id="sampleBtn">load sample</button>
+          <button class="primary" id="scanBtn">scan ⌘⏎</button>
+        </div>
+      </div>
+      <textarea id="input" placeholder="Paste the full contents of Info.plist or a .entitlements file here (XML plist format), or drop a file onto this panel, then click Scan..." spellcheck="false"></textarea>
+      <input type="file" id="fileInput" accept=".plist,.entitlements,.xml,text/xml" style="display:none;">
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span>findings</span>
+        <div class="btnrow">
+          <span id="countLabel" style="align-self:center;"></span>
+          <button id="exportBtn" disabled>export report</button>
+        </div>
+      </div>
+      <div id="results"><div class="empty">Paste a plist and click Scan to see results.</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $input = document.getElementById('input');
+const $results = document.getElementById('results');
+const $count = document.getElementById('countLabel');
+const $fileInput = document.getElementById('fileInput');
+const $exportBtn = document.getElementById('exportBtn');
+const $dropZone = document.getElementById('dropZone');
+
+let allFindings = [];
+let activeFilter = null;
+
+document.getElementById('clearBtn').onclick = () => {
+  $input.value=''; allFindings=[]; activeFilter=null; $exportBtn.disabled = true; renderEmpty();
+};
+document.getElementById('scanBtn').onclick = () => scan();
+document.getElementById('browseBtn').onclick = () => $fileInput.click();
+document.getElementById('exportBtn').onclick = () => exportReport();
+
+document.getElementById('sampleBtn').onclick = () => {
+  $input.value = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.example.app</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoadsInWebContent</key>
+    <true/>
+    <key>NSExceptionDomains</key>
+    <dict>
+      <key>legacy-api.example.com</key>
+      <dict>
+        <key>NSExceptionAllowsInsecureHTTPLoads</key>
+        <true/>
+        <key>NSExceptionMinimumTLSVersion</key>
+        <string>TLSv1.0</string>
+        <key>NSIncludesSubdomains</key>
+        <true/>
+      </dict>
+    </dict>
+  </dict>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.example.app.deeplink</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>myapp</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.example.app.oauth</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>myapp-auth</string>
+      </array>
+    </dict>
+  </array>
+  <key>LSApplicationQueriesSchemes</key>
+  <array>
+    <string>fb</string><string>twitter</string><string>instagram</string><string>whatsapp</string>
+    <string>tg</string><string>snapchat</string><string>tiktok</string><string>spotify</string>
+    <string>venmo</string><string>paypal</string><string>uber</string><string>lyft</string>
+    <string>gmail</string><string>googlechrome</string><string>waze</string>
+  </array>
+  <key>NSCameraUsageDescription</key>
+  <string>test</string>
+  <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+  <string>We need location</string>
+  <key>UIFileSharingEnabled</key>
+  <true/>
+  <key>LSSupportsOpeningDocumentsInPlace</key>
+  <true/>
+  <key>UIBackgroundModes</key>
+  <array>
+    <string>location</string>
+    <string>fetch</string>
+    <string>processing</string>
+  </array>
+  <key>com.example.api_key</key>
+  <string>AIzaSyABCDEFGHIJKLMNOPQRSTUVWXYZ1234567</string>
+  <key>keychain-access-groups</key>
+  <array>
+    <string>$(AppIdentifierPrefix)*</string>
+  </array>
+  <key>get-task-allow</key>
+  <true/>
+  <key>com.apple.security.app-sandbox</key>
+  <false/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+  <true/>
+  <key>com.apple.security.cs.disable-executable-page-protection</key>
+  <true/>
+  <key>com.apple.developer.associated-domains</key>
+  <array>
+    <string>applinks:*</string>
+  </array>
+</dict>
+</plist>`;
+};
+
+// ---- file loading (browse button + drag & drop) ----
+function loadFile(file){
+  const reader = new FileReader();
+  reader.onload = () => { $input.value = reader.result; scan(); };
+  reader.onerror = () => { alert('Could not read file: ' + reader.error); };
+  reader.readAsText(file);
+}
+$fileInput.onchange = (e) => {
+  const f = e.target.files && e.target.files[0];
+  if(f) loadFile(f);
+  $fileInput.value = '';
+};
+['dragenter','dragover'].forEach(evt=>{
+  $dropZone.addEventListener(evt, e=>{ e.preventDefault(); e.stopPropagation(); $dropZone.classList.add('dragover'); });
+});
+['dragleave','drop'].forEach(evt=>{
+  $dropZone.addEventListener(evt, e=>{ e.preventDefault(); e.stopPropagation(); $dropZone.classList.remove('dragover'); });
+});
+$dropZone.addEventListener('drop', e=>{
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if(f) loadFile(f);
+});
+
+// ---- keyboard shortcut: Cmd/Ctrl+Enter scans ----
+$input.addEventListener('keydown', e=>{
+  if((e.metaKey || e.ctrlKey) && e.key === 'Enter'){ e.preventDefault(); scan(); }
+});
+
+function renderEmpty(){
+  $results.innerHTML = '<div class="empty">Paste a plist and click Scan to see results.</div>';
+  $count.textContent = '';
+}
+
+function esc(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function truncate(s, n){
+  s = String(s).trim().replace(/\s+/g,' ');
+  n = n || 220;
+  return s.length > n ? s.slice(0,n) + ' …' : s;
+}
+
+// ---- plist XML -> JS value parser ----
+function parseValue(el){
+  switch(el.tagName){
+    case 'dict': {
+      const obj = {};
+      const kids = Array.from(el.children);
+      for(let i=0;i<kids.length;i+=2){
+        const keyEl = kids[i];
+        const valEl = kids[i+1];
+        if(!keyEl || keyEl.tagName !== 'key' || !valEl) continue;
+        obj[keyEl.textContent] = parseValue(valEl);
+      }
+      return obj;
+    }
+    case 'array':
+      return Array.from(el.children).map(parseValue);
+    case 'string': return el.textContent;
+    case 'integer': return parseInt(el.textContent,10);
+    case 'real': return parseFloat(el.textContent);
+    case 'true': return true;
+    case 'false': return false;
+    case 'data': return el.textContent.trim();
+    case 'date': return el.textContent;
+    default: return null;
+  }
+}
+
+function parsePlist(text){
+  let doc;
+  try{
+    doc = new DOMParser().parseFromString(text, 'application/xml');
+  }catch(e){
+    return {error: 'Could not parse as XML: ' + e.message};
+  }
+  const perr = doc.querySelector('parsererror');
+  if(perr) return {error: 'XML parse error — ' + truncate(perr.textContent, 200)};
+  const plistEl = doc.querySelector('plist');
+  if(!plistEl) return {error: 'No <plist> root element found. Paste the raw XML plist (Info.plist or .entitlements), not a binary/compiled plist.'};
+  const rootEl = Array.from(plistEl.children)[0];
+  if(!rootEl) return {error: 'plist has no root value.'};
+  return {value: parseValue(rootEl)};
+}
+
+// Find the raw "<key>Name</key><...>" text block for a key, depth-aware so
+// nested dicts/arrays of the same tag name don't get truncated at the first
+// (wrong) closing tag. `fromIndex` lets callers walk past earlier matches of
+// a repeated key name (e.g. CFBundleURLSchemes appearing once per URL type).
+// Returns {text, end, line} — text is '' if the key wasn't found.
+function findKeyRaw(xml, keyName, fromIndex){
+  fromIndex = fromIndex || 0;
+  const escaped = keyName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const keyRe = new RegExp('<key>\\s*'+escaped+'\\s*</key>', 'g');
+  keyRe.lastIndex = fromIndex;
+  const km = keyRe.exec(xml);
+  if(!km) return {text:'', end: xml.length, line:0};
+
+  const keyStart = km.index;
+  const keyEnd = km.index + km[0].length;
+  const line = xml.slice(0, keyStart).split('\n').length;
+  const rest = xml.slice(keyEnd);
+  const tagMatch = rest.match(/^\s*<([\w.-]+)(?:\s[^>]*)?\/?>/);
+  if(!tagMatch) return {text: km[0], end: keyEnd, line};
+
+  const tagName = tagMatch[1];
+  const selfClosing = /\/>\s*$/.test(tagMatch[0]);
+  const tagAbsStart = keyEnd + rest.indexOf(tagMatch[0]);
+  const tagAbsEnd = tagAbsStart + tagMatch[0].length;
+
+  if(selfClosing){
+    return {text: xml.slice(keyStart, tagAbsEnd), end: tagAbsEnd, line};
+  }
+
+  // Depth-aware scan for the *matching* close tag, so nested same-name tags
+  // (e.g. <dict> inside <dict>) don't cause early truncation.
+  const openRe = new RegExp('<'+tagName+'(?:\\s[^>]*)?>', 'g');
+  const closeRe = new RegExp('<\\/'+tagName+'>', 'g');
+  let depth = 1;
+  let pos = tagAbsEnd;
+  let closeEnd = -1;
+  let guard = 0;
+  while(depth > 0 && guard < 5000){
+    guard++;
+    openRe.lastIndex = pos;
+    closeRe.lastIndex = pos;
+    const nextOpen = openRe.exec(xml);
+    const nextClose = closeRe.exec(xml);
+    if(!nextClose) break; // malformed XML, bail with what we have
+    if(nextOpen && nextOpen.index < nextClose.index){
+      depth++;
+      pos = nextOpen.index + nextOpen[0].length;
+    } else {
+      depth--;
+      pos = nextClose.index + nextClose[0].length;
+      if(depth === 0) closeEnd = pos;
+    }
+  }
+  if(closeEnd === -1){
+    return {text: xml.slice(keyStart, tagAbsEnd), end: tagAbsEnd, line};
+  }
+  return {text: xml.slice(keyStart, closeEnd), end: closeEnd, line};
+}
+
+function scan(){
+  const xml = $input.value;
+  if(!xml.trim()){ allFindings=[]; activeFilter=null; $exportBtn.disabled = true; renderEmpty(); return; }
+
+  const findings = [];
+  // `where` may be a plain string (legacy/static messages) or a
+  // {text, line} object from findKeyRaw — normalized here.
+  function add(sev, title, desc, where, rec){
+    let whereText = '', line = 0;
+    if(where && typeof where === 'object'){ whereText = where.text || ''; line = where.line || 0; }
+    else if(typeof where === 'string'){ whereText = where; }
+    findings.push({sev, title, desc, where: whereText, line, rec: rec || ''});
+  }
+  // Helper for spots that need a fallback snippet when the key can't be
+  // located verbatim (e.g. inside an array entry with a dynamic key name).
+  function whereFor(keyName, fromIndex, fallbackText){
+    const wr = findKeyRaw(xml, keyName, fromIndex);
+    return wr.text ? wr : {text: fallbackText || keyName, line: 0};
+  }
+
+  const parsed = parsePlist(xml);
+  if(parsed.error){
+    add('med','Could not parse plist', parsed.error, '', 'Paste the full raw XML plist contents, including the <plist> root element.');
+    finish(findings);
+    return;
+  }
+  const root = parsed.value || {};
+
+  if(Object.keys(root).length === 0){
+    add('info','Plist parsed but contains no keys',
+      'The document parsed successfully as a plist but the root dictionary is empty, so there is nothing to check.',
+      '', '');
+  }
+
+  function get(path){
+    let cur = root;
+    for(const k of path){
+      if(cur == null || typeof cur !== 'object') return undefined;
+      cur = cur[k];
+    }
+    return cur;
+  }
+
+  // ================= App Transport Security =================
+  const ats = root.NSAppTransportSecurity;
+  if(ats && typeof ats === 'object'){
+    if(ats.NSAllowsArbitraryLoads === true){
+      add('crit','ATS disabled globally (NSAllowsArbitraryLoads)',
+        'NSAllowsArbitraryLoads is true, which turns off App Transport Security for every domain the app talks to. All network traffic can fall back to plaintext HTTP or weak TLS, exposing requests to interception and tampering on hostile networks.',
+        findKeyRaw(xml,'NSAllowsArbitraryLoads'), 'Remove this key (default is false) and add scoped NSExceptionDomains entries only for the specific hosts that genuinely cannot use modern TLS.');
+    }
+    if(ats.NSAllowsArbitraryLoadsInWebContent === true){
+      add('high','ATS disabled for web content (NSAllowsArbitraryLoadsInWebContent)',
+        'Content loaded in WKWebView/UIWebView is exempt from ATS, so any page rendered inside the app\'s web views can be served over plaintext HTTP or intercepted.',
+        findKeyRaw(xml,'NSAllowsArbitraryLoadsInWebContent'), 'Remove this exception unless the app must render arbitrary third-party web content that cannot be moved to HTTPS.');
+    }
+    if(ats.NSAllowsArbitraryLoadsForMedia === true){
+      add('med','ATS disabled for media (NSAllowsArbitraryLoadsForMedia)',
+        'Media loaded via AVFoundation is exempt from ATS, allowing plaintext delivery of audio/video streams.',
+        findKeyRaw(xml,'NSAllowsArbitraryLoadsForMedia'), 'Remove unless streaming from legacy media servers that cannot be upgraded to TLS.');
+    }
+    if(ats.NSAllowsLocalNetworking === true){
+      add('low','ATS relaxed for local networking (NSAllowsLocalNetworking)',
+        'Loads to local/private network addresses bypass ATS. Reasonable for LAN device discovery/dev tools, but worth confirming it is intentional.',
+        findKeyRaw(xml,'NSAllowsLocalNetworking'), 'Keep scoped to local networking only; do not combine with NSAllowsArbitraryLoads.');
+    }
+    const domains = ats.NSExceptionDomains;
+    if(domains && typeof domains === 'object'){
+      Object.keys(domains).forEach(domain=>{
+        const d = domains[domain] || {};
+        const label = 'domain: '+domain;
+        const whereInfo = whereFor(domain, 0, domain);
+        if(d.NSExceptionAllowsInsecureHTTPLoads === true){
+          add('high','Insecure HTTP allowed for '+label,
+            'NSExceptionAllowsInsecureHTTPLoads is true for "'+domain+'"'+(d.NSIncludesSubdomains===true? ' (and all its subdomains, via NSIncludesSubdomains)':'')+', so traffic to this host can be sent over plaintext HTTP.',
+            whereInfo, 'Move this host to HTTPS and remove the exception, or narrow it to a single non-subdomain host if it truly cannot use TLS.');
+        }
+        const tls = d.NSExceptionMinimumTLSVersion;
+        if(tls === 'TLSv1.0' || tls === 'TLSv1.1'){
+          add('high','Outdated minimum TLS version for '+label,
+            'NSExceptionMinimumTLSVersion is set to '+tls+' for "'+domain+'", both of which are deprecated and vulnerable to known protocol-level attacks (e.g. POODLE, BEAST-class issues).',
+            whereInfo, 'Raise NSExceptionMinimumTLSVersion to TLSv1.2 or TLSv1.3, or remove the override to use the platform default.');
+        }
+        if(d.NSExceptionRequiresForwardSecrecy === false){
+          add('med','Forward secrecy disabled for '+label,
+            'NSExceptionRequiresForwardSecrecy is false for "'+domain+'", allowing cipher suites that do not provide perfect forward secrecy — if a private key is ever compromised, past recorded traffic to this host could be decrypted.',
+            whereInfo, 'Remove this override so the connection is required to use PFS-capable cipher suites.');
+        }
+      });
+    }
+  } else {
+    add('info','No NSAppTransportSecurity overrides found',
+      'No ATS exceptions were found in this plist, which is the secure default — the app relies on the platform\'s standard TLS requirements for all network traffic.',
+      '', '');
+  }
+
+  // ================= URL schemes / deep linking =================
+  const urlTypes = root.CFBundleURLTypes;
+  if(Array.isArray(urlTypes)){
+    let cursor = 0;
+    urlTypes.forEach(entry=>{
+      const schemes = (entry && entry.CFBundleURLSchemes) || [];
+      const wr = findKeyRaw(xml, 'CFBundleURLSchemes', cursor);
+      if(wr.text) cursor = wr.end; // advance past this entry so the next one isn't matched again
+      const whereInfo = wr.text ? wr : {text: truncate(JSON.stringify(entry)), line: 0};
+      if(Array.isArray(schemes)){
+        schemes.forEach(scheme=>{
+          add('med','Custom URL scheme registered: '+scheme+'://',
+            'iOS custom URL schemes are first-come-first-served across all installed apps — another app can register the exact same scheme, so it cannot be relied on as a secure or exclusive channel, and behavior when two apps claim the same scheme is undefined/version-dependent.',
+            whereInfo, 'Prefer Universal Links (associated domains) for anything security-sensitive (auth callbacks, deep links carrying tokens), and validate/authenticate the contents of any URL this scheme receives.');
+        });
+      }
+    });
+  }
+
+  const queriesSchemes = root.LSApplicationQueriesSchemes;
+  if(Array.isArray(queriesSchemes) && queriesSchemes.length > 12){
+    add('med','Large LSApplicationQueriesSchemes list ('+queriesSchemes.length+' schemes)',
+      'Querying canOpenURL for a large number of third-party app schemes lets the app infer which other apps are installed on the device. This pattern has been used for device/user fingerprinting and is subject to App Store review scrutiny.',
+      findKeyRaw(xml,'LSApplicationQueriesSchemes'), 'Trim the list to only the specific schemes the app actually integrates with, and document why each is needed.');
+  }
+
+  const assocDomains = get(['com.apple.developer.associated-domains']);
+  if(Array.isArray(assocDomains)){
+    assocDomains.forEach(d=>{
+      if(typeof d !== 'string') return;
+      if(/:\*(\.|$)/.test(d) || d.trim() === '*'){
+        add('high','Wildcard associated domain: '+d,
+          'This associated-domains entry uses a wildcard, meaning Universal Links / shared web credentials are accepted from any domain rather than a specific, verified one — undermining the whole point of Apple\'s domain-verification model.',
+          findKeyRaw(xml,'com.apple.developer.associated-domains'), 'List explicit domains (e.g. "applinks:example.com") instead of a wildcard.');
+      } else if(!/^(applinks|webcredentials|activitycontinuation|appclips):/.test(d)){
+        add('low','Malformed associated domain entry: '+d,
+          'This entry does not start with a recognized service prefix (applinks:, webcredentials:, activitycontinuation:, appclips:), so it may silently fail to take effect.',
+          findKeyRaw(xml,'com.apple.developer.associated-domains'), 'Prefix each domain with the correct service type, e.g. "applinks:example.com".');
+      }
+    });
+  }
+  if(Array.isArray(urlTypes) && urlTypes.length > 0 && !assocDomains){
+    add('low','Custom URL scheme(s) present with no Universal Links configured',
+      'The app registers custom URL scheme(s) but has no com.apple.developer.associated-domains entitlement, so it has no Universal Links fallback — deep links depend entirely on the unreliable custom-scheme mechanism.',
+      '', 'Consider adding Universal Links (associated domains) for anything security- or auth-sensitive.');
+  }
+
+  // ================= Keychain / entitlements =================
+  const kcGroups = root['keychain-access-groups'];
+  if(Array.isArray(kcGroups)){
+    kcGroups.forEach(g=>{
+      if(typeof g !== 'string') return;
+      if(g.trim() === '*' || /\*\s*$/.test(g)){
+        add('crit','Wildcard keychain access group: '+g,
+          'This keychain-access-group ends in a wildcard, which grants shared keychain access to any app under the matching team/app-identifier prefix rather than a specific named group — far broader sharing than is normally intended.',
+          findKeyRaw(xml,'keychain-access-groups'), 'Replace the wildcard with explicit, fully-qualified group identifiers for only the specific apps that must share this keychain data.');
+      }
+    });
+    if(kcGroups.length > 1){
+      add('low','Multiple keychain access groups declared ('+kcGroups.length+')',
+        'Several keychain-access-groups are declared. Not a problem by itself, but every app in each group can read/write the shared keychain items, so the trust boundary now spans all of them.',
+        findKeyRaw(xml,'keychain-access-groups'), 'Confirm every app sharing these groups is under your control and still needs the shared access.');
+    }
+  }
+
+  if(root['get-task-allow'] === true){
+    add('crit','get-task-allow is true',
+      'This entitlement marks the binary as debuggable — it is normal for development-signed builds but must never be true in an entitlements file used for an App Store / production build. If shipped this way, any process (or another app, on a jailbroken device) could attach a debugger, dump memory, and read decrypted secrets including keychain data pulled into memory.',
+      findKeyRaw(xml,'get-task-allow'), 'Confirm this entitlements file is the development one; production builds must be signed with get-task-allow=false (Xcode does this automatically for Release/App Store configurations, but double-check custom signing pipelines).');
+  }
+
+  const dataProt = root['com.apple.developer.default-data-protection'];
+  if(dataProt === 'NSFileProtectionNone'){
+    add('high','Data protection explicitly set to None',
+      'com.apple.developer.default-data-protection is "NSFileProtectionNone", meaning files are not encrypted at rest based on device lock state — anything the app writes to disk is readable even when the device is locked (e.g. from a backup or on a compromised/jailbroken device).',
+      findKeyRaw(xml,'com.apple.developer.default-data-protection'), 'Use NSFileProtectionComplete (or at minimum NSFileProtectionCompleteUntilFirstUserAuthentication) unless there is a specific, documented reason files must be accessible while the device is locked.');
+  } else if(dataProt === 'NSFileProtectionCompleteUnlessOpen' || dataProt === 'NSFileProtectionCompleteUntilFirstUserAuthentication'){
+    add('low','Data protection weaker than Complete',
+      'default-data-protection is set to "'+dataProt+'", which is weaker than NSFileProtectionComplete — files may remain accessible in states other than fully-locked-since-boot.',
+      findKeyRaw(xml,'com.apple.developer.default-data-protection'), 'Use NSFileProtectionComplete for data that must only be accessible while the device is unlocked, if compatible with the app\'s background needs.');
+  }
+
+  const iCloudContainers = root['com.apple.developer.icloud-container-identifiers'];
+  if(Array.isArray(iCloudContainers) && iCloudContainers.some(c=>String(c).includes('*'))){
+    add('high','Wildcard iCloud container identifier',
+      'An iCloud container identifier contains a wildcard, which is broader than the normal explicit-container declaration and may expose or merge data across containers unexpectedly.',
+      findKeyRaw(xml,'com.apple.developer.icloud-container-identifiers'), 'List explicit container identifiers instead of a wildcard pattern.');
+  }
+
+  const appGroups = root['com.apple.security.application-groups'];
+  if(Array.isArray(appGroups) && appGroups.length > 1){
+    add('low','Multiple app groups declared ('+appGroups.length+')',
+      'App groups let every app in the group share a container (UserDefaults, files). Confirm each listed app genuinely needs this shared data access.',
+      findKeyRaw(xml,'com.apple.security.application-groups'), 'Remove any app-group entries that are no longer needed.');
+  }
+
+  // ================= macOS Hardened Runtime / Sandbox =================
+  if(root['com.apple.security.app-sandbox'] === false){
+    add('high','App Sandbox explicitly disabled',
+      'com.apple.security.app-sandbox is false. Without the sandbox, the process has essentially unrestricted access to the file system, other processes, and system resources on macOS — a single vulnerability in the app becomes a much larger compromise.',
+      findKeyRaw(xml,'com.apple.security.app-sandbox'), 'Enable App Sandbox and add only the specific entitlements (file access, network, etc.) the app actually needs.');
+  }
+  if(root['com.apple.security.cs.disable-library-validation'] === true){
+    add('high','Library validation disabled',
+      'com.apple.security.cs.disable-library-validation is true, allowing the process to load plugins/dylibs not signed by the same team. This is a classic vector for dylib injection and code-signing bypass on macOS.',
+      findKeyRaw(xml,'com.apple.security.cs.disable-library-validation'), 'Remove this entitlement unless the app must load third-party plugins signed by other developers; if so, scope trust as narrowly as possible.');
+  }
+  if(root['com.apple.security.cs.allow-unsigned-executable-memory'] === true){
+    add('high','Unsigned executable memory allowed',
+      'com.apple.security.cs.allow-unsigned-executable-memory is true, permitting the process to map and execute memory that is not code-signed — a significant expansion of the code-injection attack surface, historically tied to legacy JIT engines and some exploit techniques.',
+      findKeyRaw(xml,'com.apple.security.cs.allow-unsigned-executable-memory'), 'Remove unless required by a specific legacy dependency; modern JIT use cases should use the narrower allow-jit entitlement instead.');
+  }
+  if(root['com.apple.security.cs.disable-executable-page-protection'] === true){
+    add('crit','Executable page protection disabled',
+      'com.apple.security.cs.disable-executable-page-protection is true, which disables W^X (write XOR execute) memory protection entirely. This is one of the most dangerous hardened-runtime opt-outs Apple offers — it lets the process make executable memory writable at the same time, removing a core mitigation against memory-corruption exploits.',
+      findKeyRaw(xml,'com.apple.security.cs.disable-executable-page-protection'), 'Remove this entitlement. Apple recommends it only as a last-resort, temporary measure for legacy code that cannot be updated; it should not ship in a modern production build.');
+  }
+  if(root['com.apple.security.cs.allow-dyld-environment-variables'] === true){
+    add('high','DYLD environment variables allowed',
+      'com.apple.security.cs.allow-dyld-environment-variables is true, re-enabling DYLD_INSERT_LIBRARIES-style dylib injection that macOS normally blocks for hardened processes.',
+      findKeyRaw(xml,'com.apple.security.cs.allow-dyld-environment-variables'), 'Remove unless a specific, trusted tool genuinely needs to inject a library at launch (e.g. an internal debugging build only).');
+  }
+  if(root['com.apple.security.cs.allow-jit'] === true){
+    add('med','JIT execution allowed',
+      'com.apple.security.cs.allow-jit is true. Legitimate for browsers/interpreters/emulators, but it does expand the process\'s code-execution attack surface compared to a fully static binary.',
+      findKeyRaw(xml,'com.apple.security.cs.allow-jit'), 'Keep if genuinely needed (e.g. a JS engine); otherwise remove.');
+  }
+  if(root['com.apple.security.cs.debugger'] === true){
+    add('high','Debugger entitlement present',
+      'com.apple.security.cs.debugger is true, which lets this process call ptrace/task_for_pid and attach to, inspect, and control the memory of other running processes system-wide. Legitimate for debugging tools, but a serious capability to grant to anything else.',
+      findKeyRaw(xml,'com.apple.security.cs.debugger'), 'Remove unless this app is genuinely a debugger or profiling tool; scope distribution tightly if it must be kept.');
+  }
+  Object.keys(root).forEach(k=>{
+    if(k.indexOf('com.apple.security.temporary-exception.') === 0){
+      add('med','Sandbox temporary exception present: '+k,
+        'Temporary exceptions carve out a specific hole in the App Sandbox (e.g. broader file access, Mach IPC, or Apple Events). Apple treats these as transitional and they are heavily scrutinized in review; each one is a deliberate weakening of sandbox isolation.',
+        findKeyRaw(xml,k), 'Remove temporary exceptions once the underlying dependency supports proper sandboxed APIs; document why any remaining ones are still required.');
+    }
+  });
+
+  // ================= Background modes / file sharing =================
+  const bgModes = root.UIBackgroundModes;
+  if(Array.isArray(bgModes) && bgModes.length){
+    add('low','Background modes requested: '+bgModes.join(', '),
+      'Each background mode expands what the app can do while not in the foreground. Not a vulnerability by itself, but "location" and "processing" in particular draw extra App Review and privacy scrutiny, and unused modes should not be left declared.',
+      findKeyRaw(xml,'UIBackgroundModes'), 'Remove any background mode the app does not actively rely on.');
+  }
+
+  const fileSharing = root.UIFileSharingEnabled === true;
+  const docsInPlace = root.LSSupportsOpeningDocumentsInPlace === true;
+  if(fileSharing && docsInPlace){
+    add('med','Documents directory exposed to Files app / file sharing',
+      'UIFileSharingEnabled and LSSupportsOpeningDocumentsInPlace are both true, so anything the app writes to its Documents/ folder becomes visible and extractable through the Files app (and iTunes/Finder file sharing). Cached tokens, local databases, or exported debug data placed there by mistake become directly accessible to the user or anyone with physical device access.',
+      findKeyRaw(xml,'UIFileSharingEnabled'), 'Only enable if the app is intentionally a document-based app; otherwise remove both keys, and never write sensitive data into Documents/.');
+  } else if(fileSharing){
+    add('low','UIFileSharingEnabled is true',
+      'The app\'s Documents/ directory is exposed via iTunes/Finder file sharing. Confirm nothing sensitive is ever written there.',
+      findKeyRaw(xml,'UIFileSharingEnabled'), 'Disable unless the app intentionally shares files this way.');
+  }
+
+  // ================= Privacy usage descriptions =================
+  const placeholderRe = /^(test|todo|tbd|fixme|xxx|asdf|n\/a|na|\.|-)$/i;
+  Object.keys(root).forEach(k=>{
+    if(/UsageDescription$/.test(k)){
+      const val = root[k];
+      if(typeof val === 'string'){
+        const trimmed = val.trim();
+        if(trimmed.length === 0 || trimmed.length < 10 || placeholderRe.test(trimmed)){
+          add('low','Weak/placeholder purpose string: '+k,
+            'The value for '+k+' is empty or looks like a placeholder ("'+truncate(trimmed,40)+'"). This string is shown to the user in the system permission prompt — a vague or missing reason reduces user trust and can trigger App Review rejection.',
+            findKeyRaw(xml,k), 'Write a specific, honest sentence explaining exactly why the app needs this permission.');
+        }
+      }
+    }
+  });
+  if(root.NSLocationAlwaysAndWhenInUseUsageDescription && !root.NSLocationWhenInUseUsageDescription){
+    add('low','NSLocationAlwaysAndWhenInUseUsageDescription present without NSLocationWhenInUseUsageDescription',
+      'Apple requires NSLocationWhenInUseUsageDescription alongside the Always variant for the always-authorization upgrade flow to work correctly; without it, requesting "Always" location access can silently fail.',
+      '', 'Add NSLocationWhenInUseUsageDescription as well.');
+  }
+
+  // ================= Export compliance (informational) =================
+  if(!('ITSAppUsesNonExemptEncryption' in root)){
+    add('low','ITSAppUsesNonExemptEncryption not set',
+      'Not present, so App Store Connect will ask for export-compliance information on every submission. Not a security bug, but worth setting explicitly (usually "false" if the app only uses standard HTTPS/TLS).',
+      '', 'Add ITSAppUsesNonExemptEncryption with the correct value for this app\'s actual encryption usage.');
+  }
+
+  // ================= Hardcoded secrets =================
+  const secretPatterns = [
+    {re:/AIza[0-9A-Za-z_-]{35}/g, label:'Google API key'},
+    {re:/AKIA[0-9A-Z]{16}/g, label:'AWS access key ID'},
+    {re:/sk_live_[0-9a-zA-Z]{16,}/g, label:'Stripe live secret key'},
+    {re:/xox[baprs]-[0-9a-zA-Z-]{10,}/g, label:'Slack token'},
+    {re:/hooks\.slack\.com\/services\/[A-Za-z0-9\/]+/g, label:'Slack webhook URL'},
+    {re:/gh[pousr]_[A-Za-z0-9]{20,}/g, label:'GitHub token'},
+    {re:/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, label:'embedded JWT'},
+    {re:/-----BEGIN (RSA |EC )?PRIVATE KEY-----/g, label:'embedded private key'}
+  ];
+  const secretHits = [];
+  secretPatterns.forEach(p=>{
+    const m = xml.match(p.re);
+    if(m) secretHits.push(p.label + ' (' + m.length + ')');
+  });
+  const genericSecretKey = xml.match(/<key>\s*[^<]*(api[_-]?key|secret|password|access[_-]?token)[^<]*<\/key>\s*<string>[^<]+<\/string>/gi);
+  if(secretHits.length || genericSecretKey){
+    add('crit','Possible hardcoded secret in plist',
+      'Pattern matches suggest credential-like material directly in the plist: ' +
+      (secretHits.length? secretHits.join(', ') : '') +
+      (genericSecretKey? (secretHits.length? '; ' : '') + genericSecretKey.length + ' key(s) named like api_key/secret/password/token with a non-empty string value' : '') +
+      '. Info.plist and entitlements ship inside the app bundle and are trivially extracted from any IPA, so any real credential here is effectively public.',
+      '', 'Move secrets to a backend service, remote config, or Keychain-backed storage populated at runtime — never ship long-lived credentials in Info.plist, entitlements, or bundled resources.');
+  }
+
+  const looksLikePlist = /<plist[\s>]/.test(xml);
+  if(!looksLikePlist){
+    add('med','Input does not look like a plist','No <plist> root element was found. Results above may be incomplete.','', 'Paste the full XML plist, starting from <?xml ...?> or <plist ...>.');
+  }
+
+  finish(findings);
+}
+
+function finish(findings){
+  allFindings = findings;
+  activeFilter = null;
+  $exportBtn.disabled = allFindings.length === 0;
+  render();
+}
+
+function setFilter(sev){
+  activeFilter = (activeFilter === sev) ? null : sev;
+  render();
+}
+
+function render(){
+  const order = {crit:0, high:1, med:2, low:3, info:4};
+  const sorted = allFindings.slice().sort((a,b)=> order[a.sev]-order[b.sev]);
+
+  const counts = {crit:0, high:0, med:0, low:0, info:0};
+  sorted.forEach(f=> counts[f.sev]++);
+  const total = sorted.length;
+
+  $count.textContent = total + (total===1?' finding':' findings');
+
+  const cell = (sev,label)=> `<div class="sumcell ${sev}${activeFilter===sev?' active':''}" data-sev="${sev}"><div class="n">${counts[sev]}</div><div class="l">${label}</div></div>`;
+  let html = `<div class="summary">
+    ${cell('crit','critical')}${cell('high','high')}${cell('med','medium')}${cell('low','low')}
+    <div class="sumcell ok"><div class="n">${total}</div><div class="l">total</div></div>
+  </div>`;
+
+  if(activeFilter){
+    html += `<div class="filter-note"><span>showing ${activeFilter} only</span><button id="clearFilterBtn">show all</button></div>`;
+  }
+
+  const shown = activeFilter ? sorted.filter(f=>f.sev===activeFilter) : sorted;
+
+  if(total===0){
+    html += '<div class="empty">No issues detected by these heuristic checks. This is not a full security audit.</div>';
+  } else if(shown.length===0){
+    html += `<div class="empty">No ${activeFilter} severity findings.</div>`;
+  } else {
+    shown.forEach(f=>{
+      html += `<div class="finding">
+        <div class="finding-head">
+          <span class="badge ${f.sev}">${f.sev}</span>
+          <span class="ftitle">${esc(f.title)}</span>
+        </div>
+        <div class="fdesc">${esc(f.desc)}</div>
+        ${f.line ? `<div class="floc">line ${f.line}</div>` : ''}
+        ${f.where ? `<div class="fwhere">${esc(f.where)}</div>` : ''}
+        ${f.rec ? `<div class="frecommend"><b>Fix:</b> ${esc(f.rec)}</div>` : ''}
+      </div>`;
+    });
+  }
+  $results.innerHTML = html;
+
+  $results.querySelectorAll('.sumcell[data-sev]').forEach(el=>{
+    el.addEventListener('click', ()=> setFilter(el.getAttribute('data-sev')));
+  });
+  const clearFilterBtn = document.getElementById('clearFilterBtn');
+  if(clearFilterBtn) clearFilterBtn.addEventListener('click', ()=>{ activeFilter=null; render(); });
+}
+
+function exportReport(){
+  if(allFindings.length === 0) return;
+  const order = {crit:0, high:1, med:2, low:3, info:4};
+  const sorted = allFindings.slice().sort((a,b)=> order[a.sev]-order[b.sev]);
+  const counts = {crit:0, high:0, med:0, low:0, info:0};
+  sorted.forEach(f=> counts[f.sev]++);
+
+  const lines = [];
+  lines.push('# Plist / Entitlements Scan Report');
+  lines.push('');
+  lines.push('Generated ' + new Date().toISOString());
+  lines.push('');
+  lines.push('**Summary:** ' + counts.crit + ' critical, ' + counts.high + ' high, ' + counts.med + ' medium, ' + counts.low + ' low, ' + counts.info + ' informational (' + sorted.length + ' total)');
+  lines.push('');
+  lines.push('_Heuristic static checks only — this is not a substitute for a full security audit._');
+  lines.push('');
+  sorted.forEach(f=>{
+    lines.push('## [' + f.sev.toUpperCase() + '] ' + f.title);
+    if(f.line) lines.push('*Line ' + f.line + '*');
+    lines.push('');
+    lines.push(f.desc);
+    if(f.where){
+      lines.push('');
+      lines.push('```');
+      lines.push(f.where);
+      lines.push('```');
+    }
+    if(f.rec){
+      lines.push('');
+      lines.push('**Fix:** ' + f.rec);
+    }
+    lines.push('');
+  });
+
+  const blob = new Blob([lines.join('\n')], {type:'text/markdown'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'plist-scan-report.md';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>

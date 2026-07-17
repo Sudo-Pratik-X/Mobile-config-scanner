@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Manifest Scanner</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#131a22; --panel2:#0f151c;
+    --line:#22303c; --line2:#2c3d4a;
+    --text:#d7e2ea; --muted:#7c93a1; --dim:#4d626f;
+    --mono:'SF Mono',Consolas,'Courier New',monospace;
+    --crit:#ff5d5d; --high:#ff9f43; --med:#f4d35e; --low:#5fb3ff; --ok:#4fd1a5;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:var(--mono); font-size:13px; line-height:1.5;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px;}
+  header{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:10px;}
+  h1{font-size:16px;font-weight:600;letter-spacing:0.5px;margin:0;color:var(--text);}
+  h1 span{color:var(--dim);}
+  .tag{color:var(--dim);font-size:11px;}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  @media (max-width:900px){.grid{grid-template-columns:1fr;}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;}
+  .panel-head{
+    padding:10px 14px;border-bottom:1px solid var(--line);
+    display:flex;align-items:center;justify-content:space-between;
+    font-size:11px;color:var(--muted);letter-spacing:0.8px;text-transform:uppercase;
+  }
+  textarea{
+    width:100%;height:520px;background:var(--panel2);color:var(--text);
+    border:0;padding:14px;font-family:var(--mono);font-size:12px;
+    resize:vertical;outline:none;border-bottom-left-radius:6px;border-bottom-right-radius:6px;
+  }
+  .btnrow{display:flex;gap:8px;}
+  button{
+    background:transparent;color:var(--muted);border:1px solid var(--line2);
+    border-radius:4px;padding:4px 10px;font-family:var(--mono);font-size:11px;
+    cursor:pointer;letter-spacing:0.3px;
+  }
+  button:hover{color:var(--text);border-color:var(--dim);}
+  button.primary{color:#dfe9ee;border-color:#3d5566;background:#17222c;}
+  button.primary:hover{background:#1c2b37;}
+  #results{height:520px;overflow-y:auto;padding:0;}
+  .empty{padding:40px 20px;color:var(--dim);text-align:center;font-size:12px;}
+  .summary{
+    display:grid;grid-template-columns:repeat(5,1fr);gap:1px;
+    background:var(--line);border-bottom:1px solid var(--line);
+  }
+  .sumcell{background:var(--panel);padding:10px 8px;text-align:center;}
+  .sumcell .n{font-size:20px;font-weight:600;}
+  .sumcell .l{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.6px;margin-top:2px;}
+  .sumcell.crit .n{color:var(--crit);} .sumcell.high .n{color:var(--high);}
+  .sumcell.med .n{color:var(--med);} .sumcell.low .n{color:var(--low);} .sumcell.ok .n{color:var(--ok);}
+  .finding{border-bottom:1px solid var(--line);padding:12px 14px;}
+  .finding-head{display:flex;align-items:center;gap:8px;margin-bottom:5px;}
+  .badge{font-size:9px;font-weight:700;letter-spacing:0.6px;padding:2px 6px;border-radius:3px;text-transform:uppercase;flex-shrink:0;}
+  .badge.crit{background:rgba(255,93,93,0.15);color:var(--crit);}
+  .badge.high{background:rgba(255,159,67,0.15);color:var(--high);}
+  .badge.med{background:rgba(244,211,94,0.15);color:var(--med);}
+  .badge.low{background:rgba(95,179,255,0.15);color:var(--low);}
+  .ftitle{font-size:12.5px;font-weight:600;color:var(--text);}
+  .fdesc{color:var(--muted);font-size:11.5px;margin:4px 0 6px;}
+  .fwhere{
+    background:var(--panel2);border:1px solid var(--line);border-radius:4px;
+    padding:5px 8px;color:#9fb8c5;font-size:11px;overflow-x:auto;white-space:pre;
+  }
+  .frecommend{color:var(--dim);font-size:11px;margin-top:5px;}
+  .frecommend b{color:var(--muted);font-weight:600;}
+  .watermark{
+    position:fixed;bottom:10px;right:14px;
+    color:var(--dim);font-size:11px;letter-spacing:0.5px;
+    opacity:0.55;pointer-events:none;user-select:none;
+    font-family:var(--mono);
+  }
+  ::-webkit-scrollbar{width:9px;height:9px;}
+  ::-webkit-scrollbar-thumb{background:var(--line2);border-radius:5px;}
+  ::-webkit-scrollbar-track{background:var(--panel2);}
+</style>
+</head>
+<body>
+<div class="watermark">Pratik S.</div>
+<div class="wrap">
+  <header>
+    <h1>MANIFEST SCANNER <span>// static weakness check for AndroidManifest.xml</span></h1>
+    <span class="tag">client-side only — nothing leaves this page</span>
+  </header>
+
+  <div class="grid">
+    <div class="panel">
+      <div class="panel-head">
+        <span>input</span>
+        <div class="btnrow">
+          <button id="clearBtn">clear</button>
+          <button id="sampleBtn">load sample</button>
+          <button class="primary" id="scanBtn">scan</button>
+        </div>
+      </div>
+      <textarea id="input" placeholder="Paste the full contents of AndroidManifest.xml here, then click Scan..." spellcheck="false"></textarea>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><span>findings</span><span id="countLabel"></span></div>
+      <div id="results"><div class="empty">Paste a manifest and click Scan to see results.</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $input = document.getElementById('input');
+const $results = document.getElementById('results');
+const $count = document.getElementById('countLabel');
+
+document.getElementById('clearBtn').onclick = () => { $input.value=''; renderEmpty(); };
+document.getElementById('scanBtn').onclick = () => scan();
+document.getElementById('sampleBtn').onclick = () => {
+  $input.value = `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.app">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application android:allowBackup="true" android:debuggable="true">
+    <activity android:name=".MainActivity" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <activity android:name=".DeepLinkActivity" android:exported="true">
+      <intent-filter android:autoVerify="false">
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="http" />
+      </intent-filter>
+    </activity>
+    <provider android:name=".DataProvider" android:authorities="com.example.app.provider" android:exported="true" />
+    <receiver android:name=".SmsReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+      </intent-filter>
+    </receiver>
+    <service android:name=".SyncService" android:exported="true" />
+  </application>
+</manifest>`;
+};
+
+function renderEmpty(){
+  $results.innerHTML = '<div class="empty">Paste a manifest and click Scan to see results.</div>';
+  $count.textContent = '';
+}
+
+function esc(s){
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function scan(){
+  const xml = $input.value;
+  if(!xml.trim()){ renderEmpty(); return; }
+
+  const findings = [];
+
+  // helper: find all top-level element blocks of a given tag, capturing full opening tag + optional children up to matching close
+  function eachElement(tag, cb){
+    const re = new RegExp('<'+tag+'\\b[^>]*?(/>|>)', 'g');
+    let m;
+    while((m = re.exec(xml)) !== null){
+      const openTag = m[0];
+      const selfClose = openTag.endsWith('/>');
+      let block = openTag;
+      if(!selfClose){
+        const closeIdx = xml.indexOf('</'+tag+'>', m.index);
+        if(closeIdx !== -1){
+          block = xml.slice(m.index, closeIdx + tag.length + 3);
+        }
+      }
+      cb(block, openTag);
+    }
+  }
+
+  function attr(tagStr, name){
+    const m = tagStr.match(new RegExp('android:'+name+'\\s*=\\s*"([^"]*)"'));
+    return m ? m[1] : null;
+  }
+
+  function nameOf(tagStr){
+    return attr(tagStr, 'name') || '(unnamed)';
+  }
+
+  function truncate(s, n){
+    s = s.trim().replace(/\s+/g,' ');
+    return s.length > 220 ? s.slice(0,220) + ' …' : s;
+  }
+
+  function add(sev, title, desc, where, rec){
+    findings.push({sev, title, desc, where, rec});
+  }
+
+  // ---- collect custom permission definitions first, so components can be cross-checked against them ----
+  const definedPermissions = {}; // name -> protectionLevel (lowercased)
+  eachElement('permission', (block, openTag)=>{
+    const n = nameOf(openTag);
+    const level = (attr(openTag,'protectionLevel') || 'normal').toLowerCase();
+    definedPermissions[n] = level;
+  });
+
+  // ---- manifest root level checks ----
+  const manifestTag = (xml.match(/<manifest\b[^>]*>/) || [''])[0];
+  if(/android:sharedUserId\s*=\s*"/.test(manifestTag)){
+    const suid = attr(manifestTag,'sharedUserId');
+    add('high','android:sharedUserId is set: '+suid,
+      'sharedUserId lets this app run under the same Linux UID and share permissions/data with any other app signed by the same key and declaring the same sharedUserId. This is deprecated (ignored entirely on API 35+) and widens the trust boundary between apps.',
+      truncate(manifestTag), 'Remove sharedUserId and use ContentProvider-based sharing or a proper IPC mechanism between your own apps instead.');
+  }
+
+  // ---- application-level checks ----
+  const appMatch = xml.match(/<application\b[^>]*>/);
+  const appTag = appMatch ? appMatch[0] : '';
+
+  if(appTag){
+    if(/android:persistent\s*=\s*"true"/.test(appTag)){
+      add('low','android:persistent="true"',
+        'This flag asks the system to keep the app running at all times and is meant only for system/preinstalled apps; on a third-party manifest its presence is unusual and worth a second look (some tampering/repackaging tools leave it behind).',
+        truncate(appTag), 'Remove unless this is genuinely a system component; confirm the manifest has not been altered from the original build.');
+    }
+    const fbc = attr(appTag,'fullBackupContent');
+    if(fbc === 'true'){
+      add('med','fullBackupContent="true" (literal, not a rules file)',
+        'android:fullBackupContent is set to the literal value "true" rather than pointing at an @xml rules resource, meaning the full app data set is eligible for backup with no exclusions for sensitive files.',
+        truncate(appTag), 'Point fullBackupContent at an @xml resource that explicitly excludes credential stores, databases with tokens, and other sensitive files.');
+    }
+    if(/android:extractNativeLibs\s*=\s*"true"/.test(appTag)){
+      add('low','extractNativeLibs="true"',
+        'Native libraries are extracted to disk as separate files at install time rather than kept compressed inside the APK, which makes them easier to locate, copy, and tamper with on a rooted device.',
+        truncate(appTag), 'Set extractNativeLibs="false" where feasible (supported on API 23+) to keep native code packed inside the APK.');
+    }
+    if(/android:debuggable\s*=\s*"true"/.test(appTag)){
+      add('crit','android:debuggable="true"',
+        'App is debuggable in this manifest. If shipped this way, any installed app or attacker with device access can attach a debugger, dump memory, and bypass app-layer protections.',
+        truncate(appTag), 'Remove android:debuggable or ensure the build system strips it for release builds.');
+    }
+    const backup = attr(appTag,'allowBackup');
+    if(backup === 'true' || backup === null){
+      add('med','allowBackup not explicitly disabled',
+        (backup===null? 'android:allowBackup is not set (defaults to true on API <31), ' : 'android:allowBackup="true", ') +
+        'allowing app data to be extracted via adb backup / cloud backup on eligible devices, which can leak tokens, databases, or cached secrets.',
+        truncate(appTag), 'Set android:allowBackup="false", or configure android:fullBackupContent / android:dataExtractionRules to exclude sensitive files.');
+    }
+    if(/android:testOnly\s*=\s*"true"/.test(appTag)){
+      add('high','android:testOnly="true"',
+        'Marked as a test-only package. Should never be present in a production build; some installers refuse it, but if bypassed it can carry weaker default protections.',
+        truncate(appTag), 'Remove android:testOnly from release manifests / build variants.');
+    }
+    if(/android:usesCleartextTraffic\s*=\s*"true"/.test(appTag)){
+      add('high','usesCleartextTraffic="true"',
+        'Explicitly allows plaintext (non-TLS) network traffic app-wide, exposing requests to interception and tampering on hostile networks.',
+        truncate(appTag), 'Remove this flag (default is false on API 28+) or scope cleartext exceptions narrowly via a Network Security Config.');
+    }
+    if(!/android:networkSecurityConfig/.test(appTag)){
+      add('low','No networkSecurityConfig referenced',
+        'No custom Network Security Config was found. Without one, the app relies entirely on platform defaults for TLS trust and cleartext policy.',
+        truncate(appTag), 'Consider adding a network_security_config.xml to pin certificates or restrict cleartext exceptions per-domain.');
+    }
+  } else {
+    add('med','No <application> tag found','Could not locate an <application> element — checks that depend on it (allowBackup, debuggable, etc.) were skipped.','', 'Verify the pasted manifest is complete.');
+  }
+
+  // ---- min/target sdk ----
+  const usesSdk = xml.match(/<uses-sdk\b[^>]*\/?>/);
+  if(usesSdk){
+    const minSdk = attr(usesSdk[0],'minSdkVersion');
+    const targetSdk = attr(usesSdk[0],'targetSdkVersion');
+    if(!minSdk){
+      add('low','minSdkVersion not set in manifest',
+        'No minSdkVersion attribute on <uses-sdk> — it may be declared in build.gradle instead, which this scanner cannot see.',
+        truncate(usesSdk[0]), 'Confirm minSdkVersion is set at the build-system level if not here.');
+    }
+    if(!targetSdk){
+      add('med','targetSdkVersion not set in manifest',
+        'No targetSdkVersion attribute on <uses-sdk>. If it is also missing from build.gradle, the platform falls back to minSdkVersion behavior, which carries weaker default protections (e.g. implicit component exporting).',
+        truncate(usesSdk[0]), 'Set targetSdkVersion explicitly and keep it current with the latest stable API level.');
+    }
+    if(minSdk && parseInt(minSdk,10) < 23){
+      add('med','Low minSdkVersion ('+minSdk+')',
+        'minSdkVersion below 23 (Android 6) means the app can run without runtime permissions, per-app scoped storage, and other modern platform protections.',
+        truncate(usesSdk[0]), 'Raise minSdkVersion if the security/compatibility tradeoff is acceptable for your user base.');
+    }
+    if(targetSdk && parseInt(targetSdk,10) < 31){
+      add('med','targetSdkVersion below 31',
+        'Targeting an SDK below 31 (Android 12) means components with an <intent-filter> but no explicit android:exported are exported by default, a common source of exported-component vulnerabilities.',
+        truncate(usesSdk[0]), 'Raise targetSdkVersion to 31+ and explicitly set android:exported on every component.');
+    }
+  } else {
+    add('low','No <uses-sdk> found','minSdkVersion/targetSdkVersion may be declared in build.gradle instead of the manifest; not flagged here.','', '');
+  }
+
+  // ---- components: activity, activity-alias, service, receiver ----
+  const sensitiveBroadcasts = /SMS_RECEIVED|WAP_PUSH_RECEIVED|BOOT_COMPLETED|PACKAGE_ADDED|PACKAGE_REPLACED|NEW_OUTGOING_CALL|PHONE_STATE|CONNECTIVITY_CHANGE|ACTION_POWER_CONNECTED|ACTION_POWER_DISCONNECTED/;
+
+  ['activity','activity-alias','service','receiver'].forEach(tag=>{
+    eachElement(tag, (block, openTag)=>{
+      const exported = attr(openTag,'exported');
+      const perm = attr(openTag,'permission') || attr(openTag,'readPermission') || attr(openTag,'writePermission');
+      const hasIntentFilter = /<intent-filter/.test(block);
+      const n = nameOf(openTag);
+      const process = attr(openTag,'process');
+
+      const isExportedExplicit = exported === 'true';
+      const isImplicitExported = exported === null && hasIntentFilter;
+
+      if((isExportedExplicit || isImplicitExported) && !perm){
+        const label = tag==='activity-alias' ? 'activity-alias' : tag;
+        let sev = 'high';
+        let extra = '';
+        if(tag === 'receiver' && sensitiveBroadcasts.test(block)){
+          sev = 'crit';
+          extra = ' This receiver listens for a sensitive system broadcast, raising the impact of unauthorized triggering.';
+        }
+        add(sev, 'Exported '+label+' with no permission: '+n,
+          (isExportedExplicit? 'android:exported="true"' : 'implicitly exported (has an intent-filter, no explicit android:exported, targeting <31 semantics)') +
+          ' and no permission attribute restricts who can invoke it. Any other app on the device can start/bind/trigger this component.' + extra,
+          truncate(openTag), 'Set android:exported="false" if it is not meant to be called by other apps, or add android:permission="..." with an appropriate protectionLevel.');
+      }
+
+      // cross-reference: component is guarded by a permission this same app defines with a weak protectionLevel
+      if(perm && Object.prototype.hasOwnProperty.call(definedPermissions, perm)){
+        const lvl = definedPermissions[perm];
+        if(lvl === 'normal'){
+          add('high','Exported '+tag+' guarded by a "normal" custom permission: '+n,
+            'android:permission="'+perm+'" is declared with protectionLevel="normal" elsewhere in this manifest, meaning any other app can silently hold it — it does not actually restrict access to this component.',
+            truncate(openTag), 'Change the referenced <permission> to protectionLevel="signature" so only apps signed with your key can invoke this component.');
+        }
+      }
+
+      if(hasIntentFilter && /android:autoVerify\s*=\s*"false"/.test(block) && /android.intent.action.VIEW/.test(block) && /BROWSABLE/.test(block)){
+        add('low','Deep link without autoVerify: '+n,
+          'A VIEW/BROWSABLE intent-filter exists without android:autoVerify="true" (App Links verification), making it easier for other apps to register the same scheme/host and intercept links intended for this app.',
+          truncate(block), 'Enable android:autoVerify="true" with a matching assetlinks.json, or restrict the intent-filter scheme/host.');
+      }
+      if(hasIntentFilter && /android:scheme\s*=\s*"http"/.test(block) && !/android:scheme\s*=\s*"https"/.test(block)){
+        add('low','Deep link accepts plain http: '+n,
+          'The intent-filter data element only declares scheme="http", so links can be delivered over unencrypted transport.',
+          truncate(block), 'Prefer https schemes for App Links where possible.');
+      }
+      if(hasIntentFilter && /android:host\s*=\s*"\*"/.test(block)){
+        add('med','Wildcard host in intent-filter: '+n,
+          'android:host="*" accepts links from any domain, which usually means the app cannot rely on App Links verification and may accept malicious deep links crafted by other apps or web pages.',
+          truncate(block), 'Restrict android:host to specific, verified domains your app actually needs to handle.');
+      }
+      if(hasIntentFilter && /android:scheme\s*=\s*"(?!https?)[a-zA-Z][\w.+-]*"/.test(block) && !/android:host/.test(block)){
+        const schemeM = block.match(/android:scheme\s*=\s*"([a-zA-Z][\w.+-]*)"/);
+        add('low','Custom URI scheme without a host: '+n + (schemeM? ' ('+schemeM[1]+'://)' : ''),
+          'This intent-filter claims a custom (non-http/https) scheme with no host restriction. Custom schemes are first-come-first-served across all installed apps, so another app can register the same scheme and intercept intents meant for this one (scheme squatting).',
+          truncate(block), 'Prefer Android App Links (https + autoVerify) over custom schemes where possible, or validate the caller/extras defensively in code.');
+      }
+      if(process && !process.startsWith(':') ){
+        add('med','Component runs in a global (shared) process: '+n,
+          'android:process="'+process+'" does not start with ":", so this component runs in a globally-named process that other apps declaring the same process name and signature could potentially share, rather than a private process scoped to this app.',
+          truncate(openTag), 'Use a private process name prefixed with ":" (e.g. ":remote") unless intentionally sharing a process with another app you control and trust.');
+      }
+      if(tag === 'activity' || tag === 'activity-alias'){
+        const launchMode = attr(openTag,'launchMode');
+        const taskAffinity = attr(openTag,'taskAffinity');
+        if((isExportedExplicit || isImplicitExported) && (launchMode === 'singleTask' || launchMode === 'singleInstance') && taskAffinity && taskAffinity !== ''){
+          add('high','Exported activity with singleTask/singleInstance + custom taskAffinity: '+n,
+            'This combination is the classic setup for task-hijacking (StrandHogg-style) attacks, where a malicious app can insert itself into this app\'s task back stack or have its own activity appear as if it belongs to this app, enabling phishing or UI spoofing.',
+            truncate(openTag), 'Set taskAffinity="" to opt out of task affinity, avoid singleTask/singleInstance on exported activities where possible, and verify caller identity for sensitive screens.');
+        }
+      }
+    });
+  });
+
+  // ---- providers ----
+  eachElement('provider', (block, openTag)=>{
+    const exported = attr(openTag,'exported');
+    const perm = attr(openTag,'permission');
+    const readPerm = attr(openTag,'readPermission');
+    const writePerm = attr(openTag,'writePermission');
+    const grantUri = /android:grantUriPermissions\s*=\s*"true"/.test(block) || /<grant-uri-permission/.test(block);
+    const n = nameOf(openTag);
+
+    if(exported === 'true' && !perm && !readPerm && !writePerm){
+      add('crit','Exported content provider with no permission: '+n,
+        "This provider is exported and unprotected, so any other installed app can query, insert, update, or delete its data (subject to the provider's own code-level checks, if any).",
+        truncate(openTag), 'Set android:exported="false" unless it must be shared, or add android:permission / readPermission / writePermission.');
+    }
+    if(grantUri && (exported === 'true' || exported === null)){
+      add('med','Provider grants URI permissions: '+n,
+        "grantUriPermissions is enabled, which can let a caller extend temporary access to specific URIs beyond the provider's normal permission checks if paths are too broad.",
+        truncate(block), 'Scope <grant-uri-permission> path patterns as tightly as possible and confirm android:exported reflects intent.');
+    }
+    if(/android:pathPermissions|android:path\s*=\s*"\/"/.test(block)){
+      add('low','Broad path pattern on provider: '+n,
+        'A very broad or root path pattern was detected, which may grant access wider than intended.',
+        truncate(block), 'Narrow path/pathPrefix/pathPattern rules to only what the provider must expose.');
+    }
+    if(/android:pathPattern\s*=\s*"\.\*"/.test(block)){
+      add('med','Wildcard pathPattern ".*" on provider: '+n,
+        'A path-pattern of ".*" matches every possible path, effectively exposing the provider\'s entire URI space to anything permitted to query it at all.',
+        truncate(block), 'Replace ".*" with specific pathPrefix/pathPattern entries scoped to the exact resources callers need.');
+    }
+    if(/androidx?\.core\.content\.FileProvider/.test(block) || /support\.v4\.content\.FileProvider/.test(block)){
+      if(exported === 'true'){
+        add('crit','FileProvider is exported="true": '+n,
+          'FileProvider is meant to hand out short-lived, scoped content:// URIs via explicit grants (FLAG_GRANT_READ_URI_PERMISSION). Exporting it directly lets any app query it without going through your app\'s intended grant flow, defeating the purpose of using FileProvider.',
+          truncate(openTag), 'Set android:exported="false" on FileProvider entries (this is the documented, standard configuration) and rely on grantUriPermissions + explicit Intent grants instead.');
+      }
+    }
+  });
+
+  // ---- custom permissions defined by this app ----
+  eachElement('permission', (block, openTag)=>{
+    const n = nameOf(openTag);
+    const level = attr(openTag,'protectionLevel');
+    if(!level || /^normal$/i.test(level)){
+      add('med','Custom permission with weak protectionLevel: '+n,
+        'This app defines a custom permission with protectionLevel "normal" (or none, which defaults to normal). Any other app can hold a normal permission without user consent, so it offers little real protection for sensitive components.',
+        truncate(openTag), 'Use protectionLevel="signature" (or signatureOrSystem only if truly needed) so only apps signed with your key can hold it.');
+    }
+  });
+
+  // ---- dangerous permission requests worth surfacing (informational) ----
+  const dangerousPerms = ['READ_SMS','SEND_SMS','RECEIVE_SMS','READ_CONTACTS','WRITE_CONTACTS',
+    'ACCESS_FINE_LOCATION','ACCESS_BACKGROUND_LOCATION','READ_CALL_LOG','WRITE_CALL_LOG',
+    'RECORD_AUDIO','CAMERA','READ_EXTERNAL_STORAGE','WRITE_EXTERNAL_STORAGE','SYSTEM_ALERT_WINDOW',
+    'REQUEST_INSTALL_PACKAGES','BIND_ACCESSIBILITY_SERVICE','BIND_DEVICE_ADMIN','MANAGE_EXTERNAL_STORAGE'];
+  const foundDangerous = [];
+  dangerousPerms.forEach(p=>{
+    if(new RegExp('android.permission.'+p+'\\b').test(xml)) foundDangerous.push(p);
+  });
+  if(foundDangerous.length){
+    add('low','Sensitive permissions requested',
+      'The app requests: ' + foundDangerous.join(', ') + '. Not a vulnerability by itself, but each one expands the impact of any exported-component or injection bug elsewhere in the app.',
+      '', 'Confirm each is necessary (principle of least privilege) and that the corresponding data is handled carefully.');
+  }
+
+  // ---- package visibility / fingerprinting ----
+  if(/android\.permission\.QUERY_ALL_PACKAGES/.test(xml)){
+    add('med','QUERY_ALL_PACKAGES requested',
+      'This permission grants visibility into every package installed on the device, which is a significant privacy exposure (device fingerprinting, detecting security/banking apps) and is restricted by Play Store policy to a narrow set of justified use cases.',
+      '', 'Replace with specific <queries> package/intent declarations (API 30+) that name only the packages or intents you actually need to see.');
+  }
+
+  // ---- hardcoded secrets in meta-data / attribute values ----
+  const secretPatterns = [
+    {re:/AIza[0-9A-Za-z_-]{35}/g, label:'Google API key'},
+    {re:/AKIA[0-9A-Z]{16}/g, label:'AWS access key ID'},
+    {re:/sk_live_[0-9a-zA-Z]{16,}/g, label:'Stripe live secret key'},
+    {re:/xox[baprs]-[0-9a-zA-Z-]{10,}/g, label:'Slack token'},
+    {re:/-----BEGIN (RSA |EC )?PRIVATE KEY-----/g, label:'embedded private key'}
+  ];
+  const secretHits = [];
+  secretPatterns.forEach(p=>{
+    const m = xml.match(p.re);
+    if(m) secretHits.push(p.label + ' (' + m.length + ')');
+  });
+  const genericSecretAttr = xml.match(/android:(value|name)\s*=\s*"[^"]*(api[_-]?key|secret|password|access[_-]?token)[^"]*"/gi);
+  if(secretHits.length || genericSecretAttr){
+    add('crit','Possible hardcoded secret in manifest',
+      'Pattern matches suggest credential-like material directly in the manifest: ' +
+      (secretHits.length? secretHits.join(', ') : '') +
+      (genericSecretAttr? (secretHits.length? '; ' : '') + genericSecretAttr.length + ' attribute(s) with names like api_key/secret/password/token' : '') +
+      '. Manifests ship inside the APK and are trivially extracted, so any real credential here is effectively public.',
+      '', 'Move secrets to a backend service, remote config, or Android Keystore-backed storage — never ship long-lived credentials in the manifest, resources, or meta-data.');
+  }
+
+  // ---- cleartext / http references anywhere ----
+  const httpUrls = (xml.match(/http:\/\/[^"'\s<>]+/g) || []).filter(u => !/^http:\/\/schemas\.android\.com\//.test(u));
+  if(httpUrls.length){
+    add('low','Plain http:// URL(s) present in manifest',
+      'Found literal http:// URL(s) in the manifest (e.g. in intent-filter data or meta-data), e.g. ' + esc(httpUrls[0]) + '. If these are used for real network calls, traffic may be unencrypted.',
+      '', 'Confirm actual network calls use https; the manifest reference alone may be benign (e.g. a scheme declaration).');
+  }
+
+  // ---- if nothing at all parsed ----
+  const looksLikeManifest = /<manifest[\s>]/.test(xml);
+  if(!looksLikeManifest){
+    add('med','Input does not look like an AndroidManifest.xml',
+      'No <manifest> root element was found. Results above may be incomplete or based on partial matches.',
+      '', 'Paste the full manifest file, starting from <?xml ...?> or <manifest ...>.');
+  }
+
+  render(findings);
+}
+
+function render(findings){
+  const order = {crit:0, high:1, med:2, low:3};
+  findings.sort((a,b)=> order[a.sev]-order[b.sev]);
+
+  const counts = {crit:0, high:0, med:0, low:0};
+  findings.forEach(f=> counts[f.sev]++);
+  const total = findings.length;
+
+  $count.textContent = total + (total===1?' finding':' findings');
+
+  let html = `<div class="summary">
+    <div class="sumcell crit"><div class="n">${counts.crit}</div><div class="l">critical</div></div>
+    <div class="sumcell high"><div class="n">${counts.high}</div><div class="l">high</div></div>
+    <div class="sumcell med"><div class="n">${counts.med}</div><div class="l">medium</div></div>
+    <div class="sumcell low"><div class="n">${counts.low}</div><div class="l">low</div></div>
+    <div class="sumcell ok"><div class="n">${total===0?'0':total}</div><div class="l">total</div></div>
+  </div>`;
+
+  if(total===0){
+    html += '<div class="empty">No issues detected by these heuristic checks. This is not a full security audit.</div>';
+  } else {
+    findings.forEach(f=>{
+      html += `<div class="finding">
+        <div class="finding-head">
+          <span class="badge ${f.sev}">${f.sev}</span>
+          <span class="ftitle">${esc(f.title)}</span>
+        </div>
+        <div class="fdesc">${esc(f.desc)}</div>
+        ${f.where ? `<div class="fwhere">${esc(f.where)}</div>` : ''}
+        ${f.rec ? `<div class="frecommend"><b>Fix:</b> ${esc(f.rec)}</div>` : ''}
+      </div>`;
+    });
+  }
+  $results.innerHTML = html;
+}
+</script>
+</body>
+</html>
